@@ -1,0 +1,30 @@
+name: Release DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publicar Release con DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          DMG="docs/descargas/AudioMixer-${VERSION}.dmg"
+          if [ ! -f "$DMG" ]; then
+            echo "No se encontró $DMG" >&2
+            exit 1
+          fi
+          gh release create "$TAG" "$DMG" \
+            --title "Audio Mixer $TAG" \
+            --generate-notes

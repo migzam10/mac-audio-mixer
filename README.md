@@ -10,7 +10,7 @@ Mezclador de volumen por aplicación para macOS, en la barra de menús. En ingl�
 - Las teclas de volumen del teclado suben y bajan todos los dispositivos activos.
 - Se abre desde el icono de la barra de menús, con un atajo global (por defecto **⌃⌥V**, se cambia en el propio mezclador) o volviendo a abrir la app.
 
-**Descarga (v1.1.0):** [AudioMixer-1.1.0.dmg](https://github.com/migzam10/mac-audio-mixer/raw/main/docs/descargas/AudioMixer-1.1.0.dmg) (universal Apple Silicon e Intel).
+**Descarga (v1.1.0):** [GitHub Releases](https://github.com/migzam10/mac-audio-mixer/releases/latest) · [AudioMixer-1.1.0.dmg](https://github.com/migzam10/mac-audio-mixer/releases/download/v1.1.0/AudioMixer-1.1.0.dmg) (universal Apple Silicon e Intel).
 
 > **Nota al abrir por primera vez:** esta compilación comunitaria no está notarizada con Developer ID de Apple. Tras arrastrar **Audio Mixer.app** a `/Applications`, si macOS muestra un aviso de desarrollador no verificado, ejecuta una vez:
 > ```bash
