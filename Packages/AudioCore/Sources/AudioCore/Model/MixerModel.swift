@@ -33,14 +33,24 @@ public final class MixerModel {
         public var isMuted: Bool
         public var isActive: Bool
         public var isIgnored: Bool
+        /// UID del dispositivo de salida fijado para esta app, o `nil` si sigue la salida general.
+        public var outputDeviceUID: String?
         public var id: String { identity.key }
 
-        public init(identity: AppIdentity, volume: Float, isMuted: Bool, isActive: Bool, isIgnored: Bool) {
+        public init(
+            identity: AppIdentity,
+            volume: Float,
+            isMuted: Bool,
+            isActive: Bool,
+            isIgnored: Bool,
+            outputDeviceUID: String? = nil
+        ) {
             self.identity = identity
             self.volume = volume
             self.isMuted = isMuted
             self.isActive = isActive
             self.isIgnored = isIgnored
+            self.outputDeviceUID = outputDeviceUID
         }
     }
 
@@ -237,6 +247,14 @@ public final class MixerModel {
         var set = settings.ignoredApps
         if ignored { set.insert(key) } else { set.remove(key) }
         settings.ignoredApps = set
+        recompute()
+    }
+
+    /// Fija un dispositivo de salida concreto para esta app, o `nil` para seguir la salida general.
+    public func setAppOutput(_ key: String, _ deviceUID: String?) {
+        var outputs = settings.appOutputs
+        outputs[key] = deviceUID
+        settings.appOutputs = outputs
         recompute()
     }
 
@@ -460,6 +478,7 @@ public final class MixerModel {
 
         // Aplicaciones.
         let volumes = settings.appVolumes
+        let savedOutputs = settings.appOutputs
         let muted = settings.mutedApps
         let ignored = settings.ignoredApps
         let groups = monitor.groups
@@ -479,8 +498,15 @@ public final class MixerModel {
             guard let date = lastActive[key] else { return false }
             return now.timeIntervalSince(date) < Self.lingerSeconds
         }
-        func isCustom(_ key: String) -> Bool {
+        func customOutputDevice(for key: String) -> OutputDevice? {
+            guard let uid = savedOutputs[key] else { return nil }
+            return available.first { $0.uid == uid }
+        }
+        func hasCustomVolumeOrMute(_ key: String) -> Bool {
             muted.contains(key) || !VolumeMath.isUnity(volumes[key] ?? 1)
+        }
+        func isCustom(_ key: String) -> Bool {
+            hasCustomVolumeOrMute(key) || customOutputDevice(for: key) != nil
         }
 
         let appRows = groups
@@ -491,7 +517,8 @@ public final class MixerModel {
                     volume: volumes[group.id] ?? 1,
                     isMuted: muted.contains(group.id),
                     isActive: group.isActive,
-                    isIgnored: ignored.contains(group.id)
+                    isIgnored: ignored.contains(group.id),
+                    outputDeviceUID: customOutputDevice(for: group.id)?.uid
                 )
             }
             .sorted { $0.identity.name.localizedCaseInsensitiveCompare($1.identity.name) == .orderedAscending }
@@ -507,14 +534,18 @@ public final class MixerModel {
         let deviceGains = Dictionary(
             available.map { ($0.uid, softwareGain(for: $0)) }, uniquingKeysWith: { first, _ in first }
         )
-        let everythingNeedsProcessing = selected.count > 1 || selected.contains { (deviceGains[$0.uid] ?? 1) != 1 }
 
         var specs: [PipelineSpec] = []
         if !selected.isEmpty {
             for group in groups where !ignored.contains(group.id) {
-                let custom = isCustom(group.id)
-                guard custom || (everythingNeedsProcessing && (group.isActive || isRecent(group.id))) else { continue }
-                let outputs = selected.count == 1 ? [routedDevice(for: group, fallback: selected[0])] : selected
+                guard let outputs = Self.resolveOutputs(
+                    customDevice: customOutputDevice(for: group.id),
+                    selected: selected,
+                    processDevice: processOutputDevice(for: group),
+                    hasCustomVolumeOrMute: hasCustomVolumeOrMute(group.id),
+                    isActiveOrRecent: group.isActive || isRecent(group.id),
+                    deviceGains: deviceGains
+                ) else { continue }
                 specs.append(PipelineSpec(
                     key: group.id,
                     name: group.identity.name,
@@ -529,14 +560,44 @@ public final class MixerModel {
         engine.apply(guardedByAudioAccess(specs, groups: groups, now: now))
     }
 
+    /// Decide a qué dispositivos debe enviarse el audio de una app y si hace falta interceptarla.
+    /// Devuelve `nil` si la app puede sonar por la vía normal de macOS sin tocarla.
+    public static func resolveOutputs(
+        customDevice: OutputDevice?,
+        selected: [OutputDevice],
+        processDevice: OutputDevice?,
+        hasCustomVolumeOrMute: Bool,
+        isActiveOrRecent: Bool,
+        deviceGains: [String: Float]
+    ) -> [OutputDevice]? {
+        guard !selected.isEmpty else { return nil }
+
+        if let customDevice {
+            let naturalDevice = processDevice ?? selected[0]
+            let needsRedirect = customDevice.uid != naturalDevice.uid
+            let needsSoftwareGain = (deviceGains[customDevice.uid] ?? 1) != 1
+            if needsRedirect || hasCustomVolumeOrMute || needsSoftwareGain {
+                return [customDevice]
+            }
+            return nil
+        }
+
+        let everythingNeedsProcessing = selected.count > 1 || selected.contains { (deviceGains[$0.uid] ?? 1) != 1 }
+        guard hasCustomVolumeOrMute || (everythingNeedsProcessing && isActiveOrRecent) else { return nil }
+        if selected.count == 1 {
+            return [processDevice ?? selected[0]]
+        }
+        return selected
+    }
+
     /// Con un solo dispositivo activo se respeta la salida que haya elegido la propia app, si es una sola.
-    private func routedDevice(for group: AppGroup, fallback: OutputDevice) -> OutputDevice {
+    private func processOutputDevice(for group: AppGroup) -> OutputDevice? {
         var used = Set<AudioObjectID>()
         for object in group.processObjects {
             used.formUnion(AudioProcesses.outputDevices(object))
         }
         let known = available.filter { used.contains($0.id) }
-        return known.count == 1 ? known[0] : fallback
+        return known.count == 1 ? known[0] : nil
     }
 
     // MARK: Permiso de audio

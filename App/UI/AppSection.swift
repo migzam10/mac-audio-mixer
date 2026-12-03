@@ -45,7 +45,7 @@ private struct AppRowView: View {
                 .frame(width: 28, height: 28)
                 .opacity(row.isActive ? 1 : 0.55)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(displayName)
                         .lineLimit(1)
@@ -59,22 +59,27 @@ private struct AppRowView: View {
                             .padding(.vertical, 1)
                             .background(.quaternary, in: Capsule())
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
+                    if !row.isIgnored && !model.devices.isEmpty {
+                        AppOutputPicker(model: model, row: row)
+                    }
                 }
-                VolumeSlider(
-                    value: row.volume,
-                    symbol: nil,
-                    isDimmed: row.isMuted || row.isIgnored,
-                    level: row.isIgnored ? nil : level,
-                    onChange: { model.setAppVolume(row.id, $0) }
-                )
-                .disabled(row.isIgnored)
-            }
+                HStack(spacing: 8) {
+                    VolumeSlider(
+                        value: row.volume,
+                        symbol: nil,
+                        isDimmed: row.isMuted || row.isIgnored,
+                        level: row.isIgnored ? nil : level,
+                        onChange: { model.setAppVolume(row.id, $0) }
+                    )
+                    .disabled(row.isIgnored)
 
-            MuteButton(isMuted: row.isMuted, volume: row.volume) {
-                model.setAppMuted(row.id, !row.isMuted)
+                    MuteButton(isMuted: row.isMuted, volume: row.volume) {
+                        model.setAppMuted(row.id, !row.isMuted)
+                    }
+                    .disabled(row.isIgnored)
+                }
             }
-            .disabled(row.isIgnored)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
@@ -84,6 +89,11 @@ private struct AppRowView: View {
                 model.setAppVolume(row.id, 1)
                 model.setAppMuted(row.id, false)
             }
+            if row.outputDeviceUID != nil {
+                Button("Usar salida predeterminada") {
+                    model.setAppOutput(row.id, nil)
+                }
+            }
             Divider()
             if row.isIgnored {
                 Button("Volver a controlar esta app") { model.setAppIgnored(row.id, false) }
@@ -91,6 +101,52 @@ private struct AppRowView: View {
                 Button("No tocar nunca esta app") { model.setAppIgnored(row.id, true) }
             }
         }
+    }
+}
+
+/// Selector de dispositivo de salida para una aplicación concreta.
+private struct AppOutputPicker: View {
+    let model: MixerModel
+    let row: MixerModel.AppRow
+
+    private var selectedDevice: OutputDevice? {
+        guard let uid = row.outputDeviceUID else { return nil }
+        return model.devices.first { $0.id == uid }?.device
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Salida de audio", selection: Binding(
+                get: { row.outputDeviceUID },
+                set: { model.setAppOutput(row.id, $0) }
+            )) {
+                Text("Salida predeterminada").tag(String?.none)
+                Divider()
+                ForEach(model.devices) { deviceRow in
+                    Label(deviceRow.device.name, systemImage: deviceRow.device.symbolName)
+                        .tag(Optional(deviceRow.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            if let device = selectedDevice {
+                Label(device.name, systemImage: device.symbolName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text("Predeterminada")
+                    .lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .controlSize(.small)
+        .font(.caption)
+        .foregroundStyle(selectedDevice != nil ? .primary : .secondary)
+        .frame(maxWidth: 145, alignment: .trailing)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("Elegir dispositivo de salida para esta app")
+        .accessibilityLabel("Salida de audio")
     }
 }
 

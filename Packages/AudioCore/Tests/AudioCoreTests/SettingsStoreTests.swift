@@ -17,6 +17,7 @@ final class SettingsStoreTests: XCTestCase {
     func testDefaultsAreEmpty() {
         let store = SettingsStore(defaults: defaults)
         XCTAssertTrue(store.appVolumes.isEmpty)
+        XCTAssertTrue(store.appOutputs.isEmpty)
         XCTAssertTrue(store.mutedApps.isEmpty)
         XCTAssertTrue(store.selectedDevices.isEmpty)
         XCTAssertFalse(store.audioAccessConfirmed)
@@ -25,6 +26,7 @@ final class SettingsStoreTests: XCTestCase {
     func testValuesSurviveANewStoreInstance() {
         let store = SettingsStore(defaults: defaults)
         store.appVolumes = ["com.apple.Music": 0.4]
+        store.appOutputs = ["net.whatsapp.WhatsApp": "speakers"]
         store.mutedApps = ["com.google.Chrome"]
         store.ignoredApps = ["us.zoom.xos"]
         store.selectedDevices = ["speakers", "headphones"]
@@ -34,6 +36,7 @@ final class SettingsStoreTests: XCTestCase {
 
         let reloaded = SettingsStore(defaults: defaults)
         XCTAssertEqual(reloaded.appVolumes["com.apple.Music"] ?? 0, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(reloaded.appOutputs, ["net.whatsapp.WhatsApp": "speakers"])
         XCTAssertEqual(reloaded.mutedApps, ["com.google.Chrome"])
         XCTAssertEqual(reloaded.ignoredApps, ["us.zoom.xos"])
         XCTAssertEqual(reloaded.selectedDevices, ["speakers", "headphones"], "el orden importa: el primero es el principal")

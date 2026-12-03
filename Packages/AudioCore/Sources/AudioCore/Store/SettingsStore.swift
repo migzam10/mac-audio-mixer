@@ -6,6 +6,7 @@ public final class SettingsStore {
 
     private enum Key {
         static let appVolumes = "appVolumes"
+        static let appOutputs = "appOutputs"
         static let mutedApps = "mutedApps"
         static let ignoredApps = "ignoredApps"
         static let selectedDevices = "selectedDevices"
@@ -24,6 +25,13 @@ public final class SettingsStore {
     public var appVolumes: [String: Float] {
         get { floatDictionary(Key.appVolumes) }
         set { defaults.set(newValue.mapValues(Double.init), forKey: Key.appVolumes) }
+    }
+
+    /// Dispositivo de salida elegido para una aplicación (clave de `AppIdentity` → UID del dispositivo).
+    /// Las que no aparecen siguen la salida general.
+    public var appOutputs: [String: String] {
+        get { stringDictionary(Key.appOutputs) }
+        set { defaults.set(newValue, forKey: Key.appOutputs) }
     }
 
     public var mutedApps: Set<String> {
@@ -69,6 +77,11 @@ public final class SettingsStore {
     private func floatDictionary(_ key: String) -> [String: Float] {
         guard let raw = defaults.dictionary(forKey: key) else { return [:] }
         return raw.compactMapValues { ($0 as? NSNumber)?.floatValue }
+    }
+
+    private func stringDictionary(_ key: String) -> [String: String] {
+        guard let raw = defaults.dictionary(forKey: key) else { return [:] }
+        return raw.compactMapValues { $0 as? String }
     }
 
     private func stringSet(_ key: String) -> Set<String> {
