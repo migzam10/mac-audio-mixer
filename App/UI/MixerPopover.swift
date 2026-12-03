@@ -30,6 +30,11 @@ struct MixerPopover: View {
 
             Divider().padding(.vertical, 8)
 
+            SectionHeader("Entrada")
+            InputSection(model: model)
+
+            Divider().padding(.vertical, 8)
+
             SectionHeader("Aplicaciones")
             AppSection(model: model)
 

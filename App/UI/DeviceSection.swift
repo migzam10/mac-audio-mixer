@@ -109,3 +109,81 @@ private struct DeviceRowView: View {
         .onHover { isHovering = $0 }
     }
 }
+
+/// Dispositivo de entrada (micrófono) activo y su volumen de entrada.
+struct InputSection: View {
+    let model: MixerModel
+
+    var body: some View {
+        if model.inputDevices.isEmpty {
+            Text("No hay dispositivos de entrada")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+        } else {
+            let selected = model.selectedInput ?? model.inputDevices[0]
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Menu {
+                        Picker("Dispositivo de entrada", selection: Binding(
+                            get: { selected.id },
+                            set: { model.selectInput($0) }
+                        )) {
+                            ForEach(model.inputDevices) { row in
+                                Label(row.device.name, systemImage: row.device.symbolName)
+                                    .tag(row.id)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } label: {
+                        Label(selected.device.name, systemImage: selected.device.symbolName)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help("Elegir micrófono de entrada")
+                    .accessibilityLabel("Dispositivo de entrada")
+
+                    Spacer(minLength: 4)
+
+                    if selected.device.hasHardwareMute {
+                        MicMuteButton(isMuted: selected.isMuted) {
+                            model.setInputMuted(selected.id, !selected.isMuted)
+                        }
+                    }
+                }
+
+                if selected.device.hasHardwareVolume {
+                    VolumeSlider(
+                        value: selected.volume,
+                        symbol: nil,
+                        isDimmed: selected.isMuted,
+                        onChange: { model.setInputVolume(selected.id, $0) }
+                    )
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+        }
+    }
+}
+
+private struct MicMuteButton: View {
+    let isMuted: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isMuted ? "mic.slash.fill" : "mic.fill")
+                .frame(width: 22, height: 18)
+                .foregroundStyle(isMuted ? Color.red : Color.secondary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isMuted ? "Activar micrófono" : "Silenciar micrófono")
+        .accessibilityLabel(isMuted ? "Activar micrófono" : "Silenciar micrófono")
+    }
+}

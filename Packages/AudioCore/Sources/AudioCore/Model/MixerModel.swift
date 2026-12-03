@@ -27,6 +27,21 @@ public final class MixerModel {
         }
     }
 
+    public struct InputRow: Identifiable, Equatable {
+        public let device: InputDevice
+        public var isSelected: Bool
+        public var volume: Float
+        public var isMuted: Bool
+        public var id: String { device.uid }
+
+        public init(device: InputDevice, isSelected: Bool, volume: Float, isMuted: Bool) {
+            self.device = device
+            self.isSelected = isSelected
+            self.volume = volume
+            self.isMuted = isMuted
+        }
+    }
+
     public struct AppRow: Identifiable, Equatable {
         public let identity: AppIdentity
         public var volume: Float
@@ -65,7 +80,9 @@ public final class MixerModel {
     }
 
     public private(set) var devices: [DeviceRow] = []
+    public private(set) var inputDevices: [InputRow] = []
     public private(set) var apps: [AppRow] = []
+    public var selectedInput: InputRow? { inputDevices.first(where: \.isSelected) }
     /// Nivel de salida (0…1) de las apps que se están procesando.
     public private(set) var levels: [String: Float] = [:]
     public private(set) var audioAccess: AudioAccess = .notChecked
@@ -78,10 +95,12 @@ public final class MixerModel {
     @ObservationIgnored private let engine = MixerEngine()
 
     @ObservationIgnored private var available: [OutputDevice] = []
+    @ObservationIgnored private var availableInputs: [InputDevice] = []
     @ObservationIgnored private var selectedUIDs: [String] = []
 
     @ObservationIgnored private var systemListeners: [HALListener] = []
     @ObservationIgnored private var volumeListeners: [AudioObjectID: [HALListener]] = [:]
+    @ObservationIgnored private var inputVolumeListeners: [AudioObjectID: [HALListener]] = [:]
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
 
@@ -115,9 +134,10 @@ public final class MixerModel {
 
     /// Rellena la interfaz con datos de ejemplo, sin tocar el audio. Para capturas de pantalla:
     /// el modelo no debe estar arrancado.
-    public func showcase(devices: [DeviceRow], apps: [AppRow], levels: [String: Float]) {
+    public func showcase(devices: [DeviceRow], inputDevices: [InputRow] = [], apps: [AppRow], levels: [String: Float]) {
         guard !isStarted else { return }
         self.devices = devices
+        self.inputDevices = inputDevices
         self.apps = apps
         self.levels = levels
         self.audioAccess = .granted
@@ -134,6 +154,7 @@ public final class MixerModel {
         systemListeners = [
             HALListener(HAL.system, PropertyAddress(kAudioHardwarePropertyDevices), handler: devicesChanged),
             HALListener(HAL.system, PropertyAddress(kAudioHardwarePropertyDefaultOutputDevice), handler: devicesChanged),
+            HALListener(HAL.system, PropertyAddress(kAudioHardwarePropertyDefaultInputDevice), handler: devicesChanged),
         ].compactMap { $0 }
 
         // Tras el reposo los dispositivos agregados pueden quedar parados: se rehacen las cadenas.
@@ -169,6 +190,7 @@ public final class MixerModel {
         monitor.stop()
         systemListeners.removeAll()
         volumeListeners.removeAll()
+        inputVolumeListeners.removeAll()
         engine.shutdown()
         isStarted = false
     }
@@ -221,6 +243,39 @@ public final class MixerModel {
         guard abs(delta) > VolumeMath.epsilon else { return }
         for device in selectedDevices {
             writeVolume(VolumeMath.clamp(volume(of: device) + delta), to: device)
+        }
+        recompute()
+    }
+
+    // MARK: Acciones sobre dispositivos de entrada
+
+    /// Cambia el micrófono por defecto del sistema.
+    public func selectInput(_ uid: String) {
+        guard let device = availableInputs.first(where: { $0.uid == uid }) else { return }
+        do {
+            try Devices.setDefaultInput(device.id)
+        } catch {
+            lastError = String(describing: error)
+        }
+        recompute()
+    }
+
+    public func setInputVolume(_ uid: String, _ value: Float) {
+        guard let device = availableInputs.first(where: { $0.uid == uid }), device.hasHardwareVolume else { return }
+        do {
+            try Devices.setVolume(device.id, VolumeMath.clamp(value), scope: kAudioObjectPropertyScopeInput)
+        } catch {
+            lastError = String(describing: error)
+        }
+        recompute()
+    }
+
+    public func setInputMuted(_ uid: String, _ muted: Bool) {
+        guard let device = availableInputs.first(where: { $0.uid == uid }), device.hasHardwareMute else { return }
+        do {
+            try Devices.setMuted(device.id, muted, scope: kAudioObjectPropertyScopeInput)
+        } catch {
+            lastError = String(describing: error)
         }
         recompute()
     }
@@ -297,6 +352,7 @@ public final class MixerModel {
 
     private func devicesDidChange() {
         available = Devices.allOutputs()
+        availableInputs = Devices.allInputs()
 
         let alive = Set(available.map(\.id))
         for id in volumeListeners.keys where !alive.contains(id) {
@@ -306,6 +362,18 @@ public final class MixerModel {
             let uid = device.uid
             volumeListeners[device.id] = Devices.volumeListeners(device.id) { [weak self] in
                 self?.volumeDidChange(uid: uid)
+            }
+        }
+
+        let aliveInputs = Set(availableInputs.map(\.id))
+        for id in inputVolumeListeners.keys where !aliveInputs.contains(id) {
+            inputVolumeListeners[id] = nil
+        }
+        for device in availableInputs where inputVolumeListeners[device.id] == nil {
+            inputVolumeListeners[device.id] = Devices.volumeListeners(
+                device.id, scope: kAudioObjectPropertyScopeInput
+            ) { [weak self] in
+                self?.recompute()
             }
         }
 
@@ -475,6 +543,24 @@ public final class MixerModel {
             return a.device.name.localizedCaseInsensitiveCompare(b.device.name) == .orderedAscending
         }
         if sorted != devices { devices = sorted }
+
+        // Dispositivos de entrada (micrófonos).
+        let defaultInputID = Devices.defaultInputID()
+        let inputRows = availableInputs
+            .map { device in
+                InputRow(
+                    device: device,
+                    isSelected: device.id == defaultInputID,
+                    volume: device.hasHardwareVolume
+                        ? (Devices.volume(device.id, scope: kAudioObjectPropertyScopeInput) ?? 1)
+                        : 1,
+                    isMuted: device.hasHardwareMute
+                        ? (Devices.isMuted(device.id, scope: kAudioObjectPropertyScopeInput) ?? false)
+                        : false
+                )
+            }
+            .sorted { $0.device.name.localizedCaseInsensitiveCompare($1.device.name) == .orderedAscending }
+        if inputRows != inputDevices { inputDevices = inputRows }
 
         // Aplicaciones.
         let volumes = settings.appVolumes
