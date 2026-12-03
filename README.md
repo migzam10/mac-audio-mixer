@@ -3,12 +3,25 @@
 Mezclador de volumen por aplicación para macOS, en la barra de menús. En inglés se llama *Audio Mixer by Racks*; en el Mac aparece como «Mezclador de audio» o «Audio Mixer», según el idioma del sistema.
 
 - Cada app que emite sonido aparece sola en la lista, con su propio volumen y silencio.
+- **Salida independiente por aplicación:** redirige cada app al dispositivo de salida que quieras (por ejemplo, música por audífonos y llamadas por bocinas) sin cambiar la salida general.
+- **Entrada (micrófono):** cambia el micrófono activo del sistema, ajusta su nivel de entrada y siléncialo desde el mezclador.
 - Cambia de dispositivo de salida con un clic, o saca el audio por varios a la vez.
 - Cada dispositivo activo tiene su volumen general, y un deslizador maestro los mueve todos.
 - Las teclas de volumen del teclado suben y bajan todos los dispositivos activos.
 - Se abre desde el icono de la barra de menús, con un atajo global (por defecto **⌃⌥V**, se cambia en el propio mezclador) o volviendo a abrir la app.
 
-**Descarga:** https://eljommys.github.io/mac-audio-mixer/ (gratis, firmada y notarizada por Apple).
+**Descarga (v1.1.0):** [AudioMixer-1.1.0.dmg](https://github.com/migzam10/mac-audio-mixer/raw/main/docs/descargas/AudioMixer-1.1.0.dmg) (universal Apple Silicon e Intel).
+
+> **Nota al abrir por primera vez:** esta compilación comunitaria no está notarizada con Developer ID de Apple. Tras arrastrar **Audio Mixer.app** a `/Applications`, si macOS muestra un aviso de desarrollador no verificado, ejecuta una vez:
+> ```bash
+> xattr -cr "/Applications/Audio Mixer.app"
+> ```
+> o ábrela desde **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**.
+
+### Mejoras añadidas (v1.1.0)
+
+- **Enrutamiento de salida por aplicación:** cada fila en *Aplicaciones* incluye un selector desplegable (`Predeterminada` o cualquier dispositivo conectado) para elegir por dónde sale el sonido de esa app de forma independiente. La preferencia se recuerda entre sesiones y vuelve automáticamente al dispositivo elegido cuando se reconecta.
+- **Gestión de entrada (micrófono):** nueva sección *Entrada* para elegir el micrófono predeterminado del sistema, ajustar su ganancia de entrada y silenciarlo con un clic, sincronizada con los cambios externos de macOS.
 
 Requiere macOS 14.2 o posterior. No instala drivers ni extensiones: usa la API pública de Core Audio (*process taps*) y funciona dentro del sandbox.
 
